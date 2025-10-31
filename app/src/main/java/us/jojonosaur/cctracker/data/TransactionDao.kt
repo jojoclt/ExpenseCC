@@ -64,9 +64,9 @@ interface TransactionDao {
     suspend fun getTotalByCategory(category: String): Double?
 
     /**
-     * Search transactions by card number or category
+     * Search transactions by card number, category, item name, or merchant
      */
-    @Query("SELECT * FROM transactions WHERE cardNumber LIKE '%' || :query || '%' OR category LIKE '%' || :query || '%' ORDER BY timestamp DESC")
+    @Query("SELECT * FROM transactions WHERE cardNumber LIKE '%' || :query || '%' OR category LIKE '%' || :query || '%' OR itemName LIKE '%' || :query || '%' OR merchant LIKE '%' || :query || '%' ORDER BY timestamp DESC")
     fun searchTransactions(query: String): Flow<List<Transaction>>
 }
 

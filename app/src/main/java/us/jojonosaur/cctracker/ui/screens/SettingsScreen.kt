@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import us.jojonosaur.cctracker.data.PreferencesManager
+import us.jojonosaur.cctracker.data.TransactionDatabase
 import us.jojonosaur.cctracker.utils.PermissionUtils
 
 /**
@@ -28,7 +29,8 @@ import us.jojonosaur.cctracker.utils.PermissionUtils
 @Composable
 fun SettingsScreen(
     onNavigateBack: () -> Unit,
-    onNavigateToBankAppSelection: () -> Unit
+    onNavigateToBankAppSelection: () -> Unit,
+    onNavigateToCardManagement: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var isNotificationListenerEnabled by remember {
@@ -77,6 +79,15 @@ fun SettingsScreen(
             SettingsSection(title = "Banking Apps") {
                 BankAppSelectionCard(
                     onSelectApps = onNavigateToBankAppSelection
+                )
+            }
+
+            Divider(modifier = Modifier.padding(vertical = 8.dp))
+
+            // Card Management Section
+            SettingsSection(title = "Card Management") {
+                CardManagementCard(
+                    onManageCards = onNavigateToCardManagement
                 )
             }
 
@@ -322,6 +333,63 @@ fun BankAppSelectionCard(
                 Icon(Icons.Default.Edit, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Select Banking Apps")
+            }
+        }
+    }
+}
+
+@Composable
+fun CardManagementCard(
+    onManageCards: () -> Unit
+) {
+    val context = LocalContext.current
+    val database = remember { TransactionDatabase.getDatabase(context) }
+    val cards by database.cardDao().getAllCards().collectAsState(initial = emptyList())
+
+    Card(
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.Top
+            ) {
+                Icon(
+                    Icons.Default.CreditCard,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Cards & Billing Cycles",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = if (cards.isEmpty()) {
+                            "No cards configured. Add cards to set billing cycle dates."
+                        } else {
+                            "${cards.size} card(s) configured"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Button(
+                onClick = onManageCards,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.CreditCard, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Manage Cards")
             }
         }
     }

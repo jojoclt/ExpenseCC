@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,18 +39,38 @@ fun TransactionsScreen(
     val categories by viewModel.allCategories.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val filteredTransactions by viewModel.filteredTransactions.collectAsState()
-    
+    val selectedCategory by viewModel.selectedCategory.collectAsState()
+    val selectedCard by viewModel.selectedCard.collectAsState()
+    val billingCycleFilter by viewModel.billingCycleFilter.collectAsState()
+
     var showCategoryDialog by remember { mutableStateOf(false) }
+    var showEditDialog by remember { mutableStateOf(false) }
     var selectedTransaction by remember { mutableStateOf<Transaction?>(null) }
     var showSearchBar by remember { mutableStateOf(false) }
-    
-    // Use filtered transactions if search is active, otherwise show all
-    val displayTransactions = if (searchQuery.isNotEmpty()) {
-        filteredTransactions
-    } else {
-        transactions
+    var showFilterDialog by remember { mutableStateOf(false) }
+
+    // Apply filters: search first, then category, then card, then billing cycle
+    val displayTransactions = when {
+        searchQuery.isNotEmpty() -> filteredTransactions
+        else -> {
+            var result = transactions
+            // Filter by category
+            if (selectedCategory != null) {
+                result = result.filter { it.category == selectedCategory }
+            }
+            // Filter by card
+            if (selectedCard != null) {
+                result = result.filter { it.cardNumber == selectedCard }
+            }
+            // Filter by billing cycle
+            if (billingCycleFilter != null) {
+                val (start, end) = billingCycleFilter!!
+                result = result.filter { it.timestamp in start..end }
+            }
+            result
+        }
     }
-    
+
     Scaffold(
         topBar = {
             if (showSearchBar) {
@@ -67,6 +88,16 @@ fun TransactionsScreen(
                     actions = {
                         IconButton(onClick = { showSearchBar = true }) {
                             Icon(Icons.Default.Search, contentDescription = "Search")
+                        }
+                        IconButton(onClick = { showFilterDialog = true }) {
+                            Icon(
+                                Icons.Default.FilterList,
+                                contentDescription = "Filter",
+                                tint = if (selectedCard != null || billingCycleFilter != null)
+                                    MaterialTheme.colorScheme.primary
+                                else
+                                    MaterialTheme.colorScheme.onSurface
+                            )
                         }
                         IconButton(onClick = onNavigateToSettings) {
                             Icon(Icons.Default.Settings, contentDescription = "Settings")
@@ -90,17 +121,18 @@ fun TransactionsScreen(
                 totalAmount = displayTransactions.sumOf { it.amount },
                 currency = displayTransactions.firstOrNull()?.currency ?: "$"
             )
-            
+
             // Category filter chips
             if (categories.isNotEmpty()) {
                 CategoryFilterChips(
                     categories = categories,
+                    selectedCategory = selectedCategory,
                     onCategorySelected = { category ->
-                        // TODO: Implement category filtering
+                        viewModel.filterByCategory(if (category == selectedCategory) null else category)
                     }
                 )
             }
-            
+
             // Transactions list
             if (displayTransactions.isEmpty()) {
                 EmptyState()
@@ -117,6 +149,10 @@ fun TransactionsScreen(
                                 selectedTransaction = transaction
                                 showCategoryDialog = true
                             },
+                            onEditTransaction = {
+                                selectedTransaction = transaction
+                                showEditDialog = true
+                            },
                             onDeleteClick = {
                                 viewModel.deleteTransaction(transaction)
                             }
@@ -126,7 +162,7 @@ fun TransactionsScreen(
             }
         }
     }
-    
+
     // Category selection dialog
     if (showCategoryDialog && selectedTransaction != null) {
         CategorySelectionDialog(
@@ -141,6 +177,30 @@ fun TransactionsScreen(
                 showCategoryDialog = false
                 selectedTransaction = null
             }
+        )
+    }
+
+    // Edit transaction dialog
+    if (showEditDialog && selectedTransaction != null) {
+        EditTransactionDialog(
+            transaction = selectedTransaction!!,
+            onSave = { updatedTransaction ->
+                viewModel.updateTransaction(updatedTransaction)
+                showEditDialog = false
+                selectedTransaction = null
+            },
+            onDismiss = {
+                showEditDialog = false
+                selectedTransaction = null
+            }
+        )
+    }
+
+    // Filter dialog
+    if (showFilterDialog) {
+        FilterDialog(
+            viewModel = viewModel,
+            onDismiss = { showFilterDialog = false }
         )
     }
 }
@@ -187,6 +247,7 @@ fun SummaryCard(
 @Composable
 fun CategoryFilterChips(
     categories: List<String>,
+    selectedCategory: String?,
     onCategorySelected: (String) -> Unit
 ) {
     LazyRow(
@@ -197,7 +258,7 @@ fun CategoryFilterChips(
     ) {
         items(categories) { category ->
             FilterChip(
-                selected = false,
+                selected = category == selectedCategory,
                 onClick = { onCategorySelected(category) },
                 label = { Text(category) }
             )
@@ -210,10 +271,12 @@ fun CategoryFilterChips(
 fun TransactionCard(
     transaction: Transaction,
     onCategoryClick: () -> Unit,
+    onEditTransaction: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
     var showMenu by remember { mutableStateOf(false) }
-    
+    var showDeleteConfirmation by remember { mutableStateOf(false) }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
@@ -223,15 +286,18 @@ fun TransactionCard(
                 .fillMaxWidth()
                 .padding(16.dp)
         ) {
-            // Header with card number and menu
+            // Header with card number, merchant, and menu
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Icon(
-                        Icons.Default.ShoppingCart,
+                        Icons.Default.CreditCard,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp)
@@ -242,8 +308,32 @@ fun TransactionCard(
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium
                     )
+
+                    // Merchant next to card number (if available)
+                    if (transaction.merchant.isNotBlank()) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "•",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            Icons.Default.Store,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = transaction.merchant,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
-                
+
                 Box {
                     IconButton(onClick = { showMenu = true }) {
                         Icon(Icons.Default.MoreVert, contentDescription = "More options")
@@ -253,31 +343,74 @@ fun TransactionCard(
                         onDismissRequest = { showMenu = false }
                     ) {
                         DropdownMenuItem(
+                            text = { Text("Edit Transaction") },
+                            onClick = {
+                                showMenu = false
+                                onEditTransaction()
+                            },
+                            leadingIcon = {
+                                Icon(Icons.Default.EditNote, contentDescription = null)
+                            }
+                        )
+                        DropdownMenuItem(
                             text = { Text("Change Category") },
                             onClick = {
                                 showMenu = false
                                 onCategoryClick()
                             },
                             leadingIcon = {
-                                Icon(Icons.Default.List, contentDescription = null)
+                                Icon(Icons.Default.Category, contentDescription = null)
                             }
                         )
                         DropdownMenuItem(
                             text = { Text("Delete") },
                             onClick = {
                                 showMenu = false
-                                onDeleteClick()
+                                showDeleteConfirmation = true
                             },
                             leadingIcon = {
-                                Icon(Icons.Default.Delete, contentDescription = null)
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error
+                                )
                             }
                         )
                     }
                 }
             }
-            
+
+            // Delete confirmation dialog
+            if (showDeleteConfirmation) {
+                AlertDialog(
+                    onDismissRequest = { showDeleteConfirmation = false },
+                    title = { Text("Delete Transaction?") },
+                    text = {
+                        Text("Are you sure you want to delete this ${transaction.currency}${String.format("%.2f", transaction.amount)} transaction? This cannot be undone.")
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                showDeleteConfirmation = false
+                                onDeleteClick()
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error
+                            )
+                        ) {
+                            Text("Delete")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showDeleteConfirmation = false }) {
+                            Text("Cancel")
+                        }
+                    }
+                )
+            }
+
             Spacer(modifier = Modifier.height(12.dp))
-            
+
             // Amount
             Text(
                 text = "${transaction.currency}${String.format("%.2f", transaction.amount)}",
@@ -285,9 +418,30 @@ fun TransactionCard(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.error
             )
-            
+
             Spacer(modifier = Modifier.height(12.dp))
-            
+
+            // Item name (if set)
+            if (transaction.itemName.isNotBlank()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Default.ShoppingCart,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = transaction.itemName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+
             // Category and timestamp
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -300,13 +454,13 @@ fun TransactionCard(
                     label = { Text(transaction.category) },
                     leadingIcon = {
                         Icon(
-                            Icons.Default.List,
+                            Icons.Default.Label,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
                     }
                 )
-                
+
                 // Timestamp
                 Text(
                     text = formatTimestamp(transaction.timestamp),
@@ -314,7 +468,7 @@ fun TransactionCard(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
             }
-            
+
             // Bank app info (optional)
             if (transaction.bankApp.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
@@ -506,6 +660,220 @@ fun CategorySelectionDialog(
         confirmButton = {
             TextButton(onClick = onDismiss) {
                 Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+fun ItemNameDialog(
+    currentItemName: String,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var itemName by remember { mutableStateOf(currentItemName) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(if (currentItemName.isBlank()) "Add Item Name" else "Edit Item Name")
+        },
+        text = {
+            Column {
+                Text(
+                    text = "Add a description of what you purchased (e.g., \"Groceries\", \"Gas\", \"Coffee at Starbucks\")",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                OutlinedTextField(
+                    value = itemName,
+                    onValueChange = { itemName = it },
+                    label = { Text("Item/Description") },
+                    placeholder = { Text("e.g., Groceries at Walmart") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = false,
+                    maxLines = 3,
+                    leadingIcon = {
+                        Icon(Icons.Default.ShoppingCart, contentDescription = null)
+                    }
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(itemName)
+                }
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+fun FilterDialog(
+    viewModel: TransactionViewModel,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val database =
+        remember { us.jojonosaur.cctracker.data.TransactionDatabase.getDatabase(context) }
+    val cards by database.cardDao().getAllCards().collectAsState(initial = emptyList())
+    val transactions by viewModel.allTransactions.collectAsState()
+    val selectedCard by viewModel.selectedCard.collectAsState()
+    val billingCycleFilter by viewModel.billingCycleFilter.collectAsState()
+
+    // Get unique card numbers from transactions
+    val cardNumbers = remember(transactions) {
+        transactions.map { it.cardNumber }.distinct()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Filter Transactions") },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                // Card filter
+                Text(
+                    text = "Filter by Card",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+
+                if (cardNumbers.isEmpty()) {
+                    Text(
+                        text = "No cards found in transactions",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    )
+                } else {
+                    cardNumbers.forEach { cardNumber ->
+                        val card = cards.find { it.cardNumber == cardNumber }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    viewModel.filterByCard(
+                                        if (selectedCard == cardNumber) null else cardNumber
+                                    )
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = selectedCard == cardNumber,
+                                onClick = {
+                                    viewModel.filterByCard(
+                                        if (selectedCard == cardNumber) null else cardNumber
+                                    )
+                                }
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = card?.cardName?.ifBlank { cardNumber } ?: cardNumber,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                if (card?.cardName?.isNotBlank() == true) {
+                                    Text(
+                                        text = cardNumber,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider()
+
+                // Billing cycle filter
+                Text(
+                    text = "Filter by Billing Cycle",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+
+                val cardsWithBillingCycle = cards.filter { it.enableBillingCycle }
+
+                if (cardsWithBillingCycle.isEmpty()) {
+                    Text(
+                        text = "No cards with billing cycles configured. Go to Card Management to set up.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    )
+                } else {
+                    cardsWithBillingCycle.forEach { card ->
+                        val (start, end) = us.jojonosaur.cctracker.utils.BillingCycleUtils.getCurrentBillingCycle(
+                            card.billingCycleDay
+                        )
+                        val isSelected = billingCycleFilter?.first == start
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    viewModel.filterByBillingCycle(
+                                        if (isSelected) null else start,
+                                        if (isSelected) null else end
+                                    )
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = isSelected,
+                                onClick = {
+                                    viewModel.filterByBillingCycle(
+                                        if (isSelected) null else start,
+                                        if (isSelected) null else end
+                                    )
+                                }
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = card.cardName.ifBlank { card.cardNumber },
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Text(
+                                    text = us.jojonosaur.cctracker.utils.BillingCycleUtils.formatBillingCycleDates(
+                                        card.billingCycleDay
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done")
+            }
+        },
+        dismissButton = {
+            if (selectedCard != null || billingCycleFilter != null) {
+                TextButton(
+                    onClick = {
+                        viewModel.filterByCard(null)
+                        viewModel.filterByBillingCycle(null, null)
+                    }
+                ) {
+                    Text("Clear All")
+                }
             }
         }
     )

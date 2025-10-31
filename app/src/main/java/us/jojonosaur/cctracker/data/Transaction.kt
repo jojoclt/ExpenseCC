@@ -22,6 +22,8 @@ data class Transaction(
     val amount: Double,
     val currency: String = "$",
     val category: String = "Uncategorized",
+    val itemName: String = "", // User-defined description of what was purchased
+    val merchant: String = "", // Merchant/place where transaction occurred (extracted from notification)
     val timestamp: Long = System.currentTimeMillis(),
     val rawText: String = "",
     val bankApp: String = ""

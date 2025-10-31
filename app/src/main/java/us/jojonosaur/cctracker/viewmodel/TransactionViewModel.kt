@@ -44,6 +44,14 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
     private val _selectedCategory = MutableStateFlow<String?>(null)
     val selectedCategory: StateFlow<String?> = _selectedCategory.asStateFlow()
 
+    // Selected card filter
+    private val _selectedCard = MutableStateFlow<String?>(null)
+    val selectedCard: StateFlow<String?> = _selectedCard.asStateFlow()
+
+    // Billing cycle filter
+    private val _billingCycleFilter = MutableStateFlow<Pair<Long, Long>?>(null)
+    val billingCycleFilter: StateFlow<Pair<Long, Long>?> = _billingCycleFilter.asStateFlow()
+
     init {
         val transactionDao = TransactionDatabase.getDatabase(application).transactionDao()
         repository = TransactionRepository(transactionDao)
@@ -111,6 +119,24 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     /**
+     * Filter by card number
+     */
+    fun filterByCard(cardNumber: String?) {
+        _selectedCard.value = cardNumber
+    }
+
+    /**
+     * Filter by billing cycle (start and end timestamps)
+     */
+    fun filterByBillingCycle(startTimestamp: Long?, endTimestamp: Long?) {
+        _billingCycleFilter.value = if (startTimestamp != null && endTimestamp != null) {
+            Pair(startTimestamp, endTimestamp)
+        } else {
+            null
+        }
+    }
+
+    /**
      * Get total amount by category
      */
     suspend fun getTotalByCategory(category: String): Double {
@@ -123,6 +149,8 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
     fun clearFilters() {
         _searchQuery.value = ""
         _selectedCategory.value = null
+        _selectedCard.value = null
+        _billingCycleFilter.value = null
         _filteredTransactions.value = emptyList()
     }
 }

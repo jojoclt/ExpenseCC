@@ -9,10 +9,20 @@ import androidx.room.RoomDatabase
  * Room database for storing transaction data.
  * Singleton pattern ensures only one instance exists.
  */
-@Database(entities = [Transaction::class], version = 1, exportSchema = false)
+@Database(
+    entities = [
+        Transaction::class,
+        AppRegexPattern::class,
+        Card::class
+    ],
+    version = 4,
+    exportSchema = false
+)
 abstract class TransactionDatabase : RoomDatabase() {
 
     abstract fun transactionDao(): TransactionDao
+    abstract fun appRegexPatternDao(): AppRegexPatternDao
+    abstract fun cardDao(): CardDao
 
     companion object {
         @Volatile

@@ -28,7 +28,8 @@ import us.jojonosaur.cctracker.utils.AppUtils
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BankAppSelectionScreen(
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onConfigureRegex: (String, String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val preferencesManager = remember { PreferencesManager(context) }
@@ -51,7 +52,7 @@ fun BankAppSelectionScreen(
     LaunchedEffect(showAllApps) {
         isLoading = true
         installedApps = if (showAllApps) {
-            AppUtils.getInstalledApps(context, includeSystemApps = false)
+            AppUtils.getInstalledApps(context, includeSystemApps = true)
         } else {
             AppUtils.getSuggestedBankingApps(context)
         }.map { app ->
@@ -220,6 +221,9 @@ fun BankAppSelectionScreen(
                                         selectedApps = selectedApps - app.packageName
                                     }
                                 }
+                            },
+                            onConfigureRegex = {
+                                onConfigureRegex(app.packageName, app.appName)
                             }
                         )
                     }
@@ -233,7 +237,8 @@ fun BankAppSelectionScreen(
 fun AppSelectionItem(
     app: InstalledApp,
     isSelected: Boolean,
-    onToggle: (Boolean) -> Unit
+    onToggle: (Boolean) -> Unit,
+    onConfigureRegex: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -273,6 +278,17 @@ fun AppSelectionItem(
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                 maxLines = 1
             )
+        }
+
+        // Settings icon for custom regex (only show if selected)
+        if (isSelected) {
+            IconButton(onClick = onConfigureRegex) {
+                Icon(
+                    Icons.Default.Settings,
+                    contentDescription = "Configure Regex",
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
         }
 
         // Checkbox
