@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import us.jojonosaur.cctracker.data.Card
 import us.jojonosaur.cctracker.data.TransactionDatabase
@@ -50,10 +51,21 @@ fun CardManagementScreen(
         uniqueCards.forEach { (cardNumber, bankApp, appName) ->
             val existingCard = database.cardDao().getCardByNumber(cardNumber)
             if (existingCard == null) {
-                // Auto-create card with APPNAME-1234 format
+                // Check if card name already exists
+                val allCards = database.cardDao().getAllCards().first()
+                var finalCardName = appName
+                var counter = 1
+
+                // Make name unique by adding number if duplicate exists
+                while (allCards.any { it.cardName == finalCardName }) {
+                    counter++
+                    finalCardName = "$appName $counter"
+                }
+
+                // Auto-create card with unique name
                 val autoCard = Card(
                     cardNumber = cardNumber,
-                    cardName = "$appName-${cardNumber.takeLast(4)}",
+                    cardName = finalCardName,
                     bankApp = bankApp,
                     billingCycleDay = 1,
                     enableBillingCycle = false,
@@ -232,12 +244,15 @@ fun CardItem(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = card.cardName.ifBlank { "Card ${card.cardNumber}" },
+                            text = card.cardName.ifBlank {
+                                // Extract app name from bankApp or use card number
+                                card.bankApp.split(".").lastOrNull() ?: "Card ${card.cardNumber}"
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = card.cardNumber,
+                            text = "Card Ending: ${card.cardNumber.takeLast(4)}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                         )

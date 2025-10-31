@@ -37,9 +37,18 @@ fun SettingsScreen(
         mutableStateOf(PermissionUtils.isNotificationListenerEnabled(context))
     }
 
-    // Refresh permission status when screen is displayed
-    LaunchedEffect(Unit) {
-        isNotificationListenerEnabled = PermissionUtils.isNotificationListenerEnabled(context)
+    // Refresh permission status when screen becomes visible
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                isNotificationListenerEnabled = PermissionUtils.isNotificationListenerEnabled(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     Scaffold(
@@ -107,9 +116,25 @@ fun SettingsScreen(
 
             Divider(modifier = Modifier.padding(vertical = 8.dp))
 
-            // Instructions Section
-            SettingsSection(title = "Setup Instructions") {
+            // Setup Instructions
+            SettingsSection(title = "Setup") {
                 SetupInstructionsCard()
+            }
+
+            Spacer(modifier = Modifier.height(32.dp))
+
+            // Creator credit
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Made with ❤️ by jojonosaurus",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                )
             }
         }
     }

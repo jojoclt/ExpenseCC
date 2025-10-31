@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import us.jojonosaur.cctracker.data.Transaction
@@ -121,6 +122,17 @@ fun TransactionsScreen(
                 totalAmount = displayTransactions.sumOf { it.amount },
                 currency = displayTransactions.firstOrNull()?.currency ?: "$"
             )
+
+            // Active filters chips (card and billing cycle)
+            if (selectedCard != null || billingCycleFilter != null) {
+                ActiveFiltersChips(
+                    viewModel = viewModel,
+                    selectedCard = selectedCard,
+                    billingCycleFilter = billingCycleFilter,
+                    onClearCard = { viewModel.filterByCard(null) },
+                    onClearBillingCycle = { viewModel.filterByBillingCycle(null, null) }
+                )
+            }
 
             // Category filter chips
             if (categories.isNotEmpty()) {
@@ -245,6 +257,75 @@ fun SummaryCard(
 }
 
 @Composable
+fun ActiveFiltersChips(
+    viewModel: TransactionViewModel,
+    selectedCard: String?,
+    billingCycleFilter: Pair<Long, Long>?,
+    onClearCard: () -> Unit,
+    onClearBillingCycle: () -> Unit
+) {
+    val context = LocalContext.current
+    val database = remember { us.jojonosaur.cctracker.data.TransactionDatabase.getDatabase(context) }
+    val cards by database.cardDao().getAllCards().collectAsState(initial = emptyList())
+
+    LazyRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // Card filter chip
+        if (selectedCard != null) {
+            item {
+                val card = cards.find { it.cardNumber == selectedCard }
+                val displayName = card?.cardName?.ifBlank { selectedCard } ?: selectedCard
+                InputChip(
+                    selected = true,
+                    onClick = onClearCard,
+                    label = { Text("Card: $displayName") },
+                    trailingIcon = {
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = "Clear filter",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    colors = InputChipDefaults.inputChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
+                    )
+                )
+            }
+        }
+
+        // Billing cycle filter chip
+        if (billingCycleFilter != null) {
+            item {
+                val card = cards.find {
+                    val (start, _) = us.jojonosaur.cctracker.utils.BillingCycleUtils.getCurrentBillingCycle(it.billingCycleDay)
+                    start == billingCycleFilter.first
+                }
+                val displayName = card?.cardName?.ifBlank { "Billing Cycle" } ?: "Billing Cycle"
+                InputChip(
+                    selected = true,
+                    onClick = onClearBillingCycle,
+                    label = { Text(displayName) },
+                    trailingIcon = {
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = "Clear filter",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    colors = InputChipDefaults.inputChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer
+                    )
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun CategoryFilterChips(
     categories: List<String>,
     selectedCategory: String?,
@@ -296,17 +377,23 @@ fun TransactionCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
+                    // Generate unique color for this card
+                    val cardColor = remember(transaction.cardNumber) {
+                        us.jojonosaur.cctracker.utils.CardColorGenerator.getColorForCard(transaction.cardNumber)
+                    }
+
                     Icon(
                         Icons.Default.CreditCard,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = cardColor,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = transaction.cardNumber,
                         style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
+                        color = cardColor
                     )
 
                     // Merchant next to card number (if available)
@@ -329,7 +416,9 @@ fun TransactionCard(
                             text = transaction.merchant,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -546,6 +635,15 @@ fun EmptyState() {
             Text(
                 text = "Transactions will appear here automatically",
                 style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(32.dp))
+
+            Text(
+                text = "Made with ❤️ by jojonosaurus",
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
             )
         }

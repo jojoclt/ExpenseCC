@@ -49,15 +49,21 @@ fun BankAppSelectionScreen(
         }
     }
 
-    LaunchedEffect(showAllApps) {
+    LaunchedEffect(showAllApps, selectedApps) {
         isLoading = true
-        installedApps = if (showAllApps) {
+        val apps = if (showAllApps) {
             AppUtils.getInstalledApps(context, includeSystemApps = true)
         } else {
             AppUtils.getSuggestedBankingApps(context)
-        }.map { app ->
-            app.copy(isSelected = selectedApps.contains(app.packageName))
         }
+
+        // Update selection status and sort immediately
+        installedApps = apps.map { app ->
+            app.copy(isSelected = selectedApps.contains(app.packageName))
+        }.sortedWith(
+            compareByDescending<InstalledApp> { it.isSelected }
+                .thenBy { it.appName.lowercase() }
+        )
         isLoading = false
     }
 
@@ -178,7 +184,17 @@ fun BankAppSelectionScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator()
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        CircularProgressIndicator()
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            text = "Loading apps...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                        )
+                    }
                 }
             } else if (filteredApps.isEmpty()) {
                 Box(
