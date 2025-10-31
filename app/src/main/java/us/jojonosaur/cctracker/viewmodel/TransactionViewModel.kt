@@ -1,0 +1,129 @@
+package us.jojonosaur.cctracker.viewmodel
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import us.jojonosaur.cctracker.data.Transaction
+import us.jojonosaur.cctracker.data.TransactionDatabase
+import us.jojonosaur.cctracker.data.TransactionRepository
+
+/**
+ * ViewModel for managing transaction data and UI state.
+ *
+ * Provides:
+ * - Access to all transactions
+ * - Transaction filtering and search
+ * - Category management
+ * - Transaction CRUD operations
+ */
+class TransactionViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val repository: TransactionRepository
+
+    // StateFlow for all transactions
+    val allTransactions: StateFlow<List<Transaction>>
+
+    // StateFlow for all categories
+    val allCategories: StateFlow<List<String>>
+
+    // Search query state
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    // Filtered transactions based on search
+    private val _filteredTransactions = MutableStateFlow<List<Transaction>>(emptyList())
+    val filteredTransactions: StateFlow<List<Transaction>> = _filteredTransactions.asStateFlow()
+
+    // Selected category filter
+    private val _selectedCategory = MutableStateFlow<String?>(null)
+    val selectedCategory: StateFlow<String?> = _selectedCategory.asStateFlow()
+
+    init {
+        val transactionDao = TransactionDatabase.getDatabase(application).transactionDao()
+        repository = TransactionRepository(transactionDao)
+
+        // Convert Flow to StateFlow
+        allTransactions = repository.allTransactions.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+        allCategories = repository.allCategories.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+    }
+
+    /**
+     * Insert a new transaction
+     */
+    fun insertTransaction(transaction: Transaction) = viewModelScope.launch {
+        repository.insertTransaction(transaction)
+    }
+
+    /**
+     * Update an existing transaction
+     */
+    fun updateTransaction(transaction: Transaction) = viewModelScope.launch {
+        repository.updateTransaction(transaction)
+    }
+
+    /**
+     * Delete a transaction
+     */
+    fun deleteTransaction(transaction: Transaction) = viewModelScope.launch {
+        repository.deleteTransaction(transaction)
+    }
+
+    /**
+     * Update transaction category
+     */
+    fun updateTransactionCategory(transaction: Transaction, newCategory: String) = viewModelScope.launch {
+        val updatedTransaction = transaction.copy(category = newCategory)
+        repository.updateTransaction(updatedTransaction)
+    }
+
+    /**
+     * Search transactions
+     */
+    fun searchTransactions(query: String) {
+        _searchQuery.value = query
+        viewModelScope.launch {
+            repository.searchTransactions(query).collect { transactions ->
+                _filteredTransactions.value = transactions
+            }
+        }
+    }
+
+    /**
+     * Filter by category
+     */
+    fun filterByCategory(category: String?) {
+        _selectedCategory.value = category
+    }
+
+    /**
+     * Get total amount by category
+     */
+    suspend fun getTotalByCategory(category: String): Double {
+        return repository.getTotalByCategory(category)
+    }
+
+    /**
+     * Clear search and filters
+     */
+    fun clearFilters() {
+        _searchQuery.value = ""
+        _selectedCategory.value = null
+        _filteredTransactions.value = emptyList()
+    }
+}
+
