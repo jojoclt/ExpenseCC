@@ -43,6 +43,7 @@ fun TransactionsScreen(
     val selectedCategory by viewModel.selectedCategory.collectAsState()
     val selectedCard by viewModel.selectedCard.collectAsState()
     val billingCycleFilter by viewModel.billingCycleFilter.collectAsState()
+    val selectedMonth by viewModel.selectedMonth.collectAsState()
 
     var showCategoryDialog by remember { mutableStateOf(false) }
     var showEditDialog by remember { mutableStateOf(false) }
@@ -50,7 +51,18 @@ fun TransactionsScreen(
     var showSearchBar by remember { mutableStateOf(false) }
     var showFilterDialog by remember { mutableStateOf(false) }
 
-    // Apply filters: search first, then category, then card, then billing cycle
+    // Get available months from transactions
+    val availableMonths = remember(transactions) {
+        transactions
+            .map { tx ->
+                val cal = java.util.Calendar.getInstance().apply { timeInMillis = tx.timestamp }
+                Pair(cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH))
+            }
+            .distinct()
+            .sortedByDescending { (year, month) -> year * 12 + month }
+    }
+
+    // Apply filters: search first, then category, then card, then billing cycle, then month
     val displayTransactions = when {
         searchQuery.isNotEmpty() -> filteredTransactions
         else -> {
@@ -66,6 +78,12 @@ fun TransactionsScreen(
             // Filter by billing cycle
             if (billingCycleFilter != null) {
                 val (start, end) = billingCycleFilter!!
+                result = result.filter { it.timestamp in start..end }
+            }
+            // Filter by month
+            if (selectedMonth != null) {
+                val (year, month) = selectedMonth!!
+                val (start, end) = us.jojonosaur.cctracker.utils.BillingCycleUtils.getMonthRange(year, month)
                 result = result.filter { it.timestamp in start..end }
             }
             result
@@ -111,65 +129,84 @@ fun TransactionsScreen(
             }
         }
     ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            // Summary card
-            SummaryCard(
-                totalTransactions = displayTransactions.size,
-                totalAmount = displayTransactions.sumOf { it.amount },
-                currency = displayTransactions.firstOrNull()?.currency ?: "$"
-            )
-
-            // Active filters chips (card and billing cycle)
-            if (selectedCard != null || billingCycleFilter != null) {
-                ActiveFiltersChips(
-                    viewModel = viewModel,
-                    selectedCard = selectedCard,
-                    billingCycleFilter = billingCycleFilter,
-                    onClearCard = { viewModel.filterByCard(null) },
-                    onClearBillingCycle = { viewModel.filterByBillingCycle(null, null) }
-                )
-            }
-
-            // Category filter chips
-            if (categories.isNotEmpty()) {
-                CategoryFilterChips(
-                    categories = categories,
-                    selectedCategory = selectedCategory,
-                    onCategorySelected = { category ->
-                        viewModel.filterByCategory(if (category == selectedCategory) null else category)
-                    }
-                )
-            }
-
-            // Transactions list
-            if (displayTransactions.isEmpty()) {
-                EmptyState()
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(displayTransactions, key = { it.id }) { transaction ->
-                        TransactionCard(
-                            transaction = transaction,
-                            onCategoryClick = {
-                                selectedTransaction = transaction
-                                showCategoryDialog = true
+        // Everything in one scrollable list for better space usage
+        if (displayTransactions.isEmpty()) {
+            EmptyState()
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Month selector (scrolls with content)
+                if (availableMonths.isNotEmpty()) {
+                    item {
+                        MonthSelector(
+                            availableMonths = availableMonths,
+                            selectedMonth = selectedMonth,
+                            onMonthSelected = { year, month ->
+                                viewModel.filterByMonth(year, month)
                             },
-                            onEditTransaction = {
-                                selectedTransaction = transaction
-                                showEditDialog = true
-                            },
-                            onDeleteClick = {
-                                viewModel.deleteTransaction(transaction)
+                            onShowAll = {
+                                viewModel.filterByMonth(null, null)
                             }
                         )
                     }
+                }
+
+                // Summary card (compact)
+                item {
+                    SummaryCard(
+                        totalTransactions = displayTransactions.size,
+                        totalAmount = displayTransactions.sumOf { it.amount },
+                        currency = displayTransactions.firstOrNull()?.currency ?: "$"
+                    )
+                }
+
+                // Active filters chips
+                if (selectedCard != null || billingCycleFilter != null) {
+                    item {
+                        ActiveFiltersChips(
+                            viewModel = viewModel,
+                            selectedCard = selectedCard,
+                            billingCycleFilter = billingCycleFilter,
+                            onClearCard = { viewModel.filterByCard(null) },
+                            onClearBillingCycle = { viewModel.filterByBillingCycle(null, null) }
+                        )
+                    }
+                }
+
+                // Category filter chips
+                if (categories.isNotEmpty()) {
+                    item {
+                        CategoryFilterChips(
+                            categories = categories,
+                            selectedCategory = selectedCategory,
+                            onCategorySelected = { category ->
+                                viewModel.filterByCategory(if (category == selectedCategory) null else category)
+                            }
+                        )
+                    }
+                }
+
+                // Transaction cards
+                items(displayTransactions, key = { it.id }) { transaction ->
+                    TransactionCard(
+                        transaction = transaction,
+                        onCategoryClick = {
+                            selectedTransaction = transaction
+                            showCategoryDialog = true
+                        },
+                        onEditTransaction = {
+                            selectedTransaction = transaction
+                            showEditDialog = true
+                        },
+                        onDeleteClick = {
+                            viewModel.deleteTransaction(transaction)
+                        }
+                    )
                 }
             }
         }
@@ -218,15 +255,124 @@ fun TransactionsScreen(
 }
 
 @Composable
+fun MonthSelector(
+    availableMonths: List<Pair<Int, Int>>,
+    selectedMonth: Pair<Int, Int>?,
+    onMonthSelected: (Int, Int) -> Unit,
+    onShowAll: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Previous month button
+            IconButton(
+                onClick = {
+                    val current = selectedMonth ?: availableMonths.firstOrNull()
+                    if (current != null) {
+                        val currentIndex = availableMonths.indexOf(current)
+                        if (currentIndex < availableMonths.size - 1) {
+                            val (year, month) = availableMonths[currentIndex + 1]
+                            onMonthSelected(year, month)
+                        }
+                    }
+                },
+                enabled = selectedMonth?.let {
+                    val index = availableMonths.indexOf(it)
+                    index < availableMonths.size - 1
+                } ?: (availableMonths.size > 1)
+            ) {
+                Icon(Icons.Default.ArrowBack, contentDescription = "Previous month")
+            }
+
+            // Month display
+            Row(
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                val displayText = if (selectedMonth == null) {
+                    "All Transactions"
+                } else {
+                    val (year, month) = selectedMonth
+                    val cal = java.util.Calendar.getInstance().apply {
+                        set(java.util.Calendar.YEAR, year)
+                        set(java.util.Calendar.MONTH, month)
+                    }
+                    val monthName = cal.getDisplayName(
+                        java.util.Calendar.MONTH,
+                        java.util.Calendar.SHORT,
+                        java.util.Locale.getDefault()
+                    )
+                    "$monthName $year"
+                }
+
+                Text(
+                    text = displayText,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+
+                // Show all button (inline)
+                if (selectedMonth != null) {
+                    TextButton(
+                        onClick = onShowAll,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
+                        Text(
+                            text = "Clear",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+
+            // Next month button
+            IconButton(
+                onClick = {
+                    val current = selectedMonth ?: availableMonths.lastOrNull()
+                    if (current != null) {
+                        val currentIndex = availableMonths.indexOf(current)
+                        if (currentIndex > 0) {
+                            val (year, month) = availableMonths[currentIndex - 1]
+                            onMonthSelected(year, month)
+                        }
+                    } else if (availableMonths.isNotEmpty()) {
+                        // If showing all, go to most recent month
+                        val (year, month) = availableMonths.first()
+                        onMonthSelected(year, month)
+                    }
+                },
+                enabled = selectedMonth?.let {
+                    val index = availableMonths.indexOf(it)
+                    index > 0
+                } ?: availableMonths.isNotEmpty()
+            ) {
+                Icon(Icons.Default.ArrowForward, contentDescription = "Next month")
+            }
+        }
+    }
+}
+
+@Composable
 fun SummaryCard(
     totalTransactions: Int,
     totalAmount: Double,
     currency: String
 ) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(16.dp),
+        modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer
         )

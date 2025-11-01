@@ -52,6 +52,10 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
     private val _billingCycleFilter = MutableStateFlow<Pair<Long, Long>?>(null)
     val billingCycleFilter: StateFlow<Pair<Long, Long>?> = _billingCycleFilter.asStateFlow()
 
+    // Month filter (year-month pair, e.g., 2025-11 for November 2025)
+    private val _selectedMonth = MutableStateFlow<Pair<Int, Int>?>(null) // (year, month)
+    val selectedMonth: StateFlow<Pair<Int, Int>?> = _selectedMonth.asStateFlow()
+
     init {
         val transactionDao = TransactionDatabase.getDatabase(application).transactionDao()
         repository = TransactionRepository(transactionDao)
@@ -144,6 +148,17 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     /**
+     * Filter by month (year, month). Pass null to show all.
+     */
+    fun filterByMonth(year: Int?, month: Int?) {
+        _selectedMonth.value = if (year != null && month != null) {
+            Pair(year, month)
+        } else {
+            null
+        }
+    }
+
+    /**
      * Clear search and filters
      */
     fun clearFilters() {
@@ -151,6 +166,7 @@ class TransactionViewModel(application: Application) : AndroidViewModel(applicat
         _selectedCategory.value = null
         _selectedCard.value = null
         _billingCycleFilter.value = null
+        _selectedMonth.value = null
         _filteredTransactions.value = emptyList()
     }
 }

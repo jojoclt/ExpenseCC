@@ -45,6 +45,7 @@ fun CustomRegexScreen(
     var defaultCurrency by remember { mutableStateOf("$") }
 
     var showTestDialog by remember { mutableStateOf(false) }
+    var showTemplateDialog by remember { mutableStateOf(false) }
     var showSaveSuccess by remember { mutableStateOf(false) }
 
     // Load existing pattern
@@ -246,7 +247,7 @@ fun CustomRegexScreen(
 
                 // Common Patterns Button
                 OutlinedButton(
-                    onClick = { /* Show common patterns */ },
+                    onClick = { showTemplateDialog = true },
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Default.ContentCopy, contentDescription = null)
@@ -265,6 +266,27 @@ fun CustomRegexScreen(
             currencyRegex = if (currencyEnabled) currencyRegex else "",
             merchantRegex = if (merchantEnabled) merchantRegex else "",
             onDismiss = { showTestDialog = false }
+        )
+    }
+
+    // Template Selection Dialog
+    if (showTemplateDialog) {
+        TemplateSelectionDialog(
+            packageName = packageName,
+            onTemplateSelected = { template ->
+                // Load template values
+                cardNumberRegex = template.cardNumberRegex
+                cardNumberEnabled = template.cardNumberRegex.isNotBlank()
+                amountRegex = template.amountRegex
+                amountEnabled = template.amountRegex.isNotBlank()
+                currencyRegex = template.currencyRegex
+                currencyEnabled = template.currencyRegex.isNotBlank()
+                merchantRegex = template.merchantRegex
+                merchantEnabled = template.merchantRegex.isNotBlank()
+                defaultCurrency = template.defaultCurrency
+                showTemplateDialog = false
+            },
+            onDismiss = { showTemplateDialog = false }
         )
     }
 }
@@ -377,6 +399,118 @@ fun TestRegexDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text("Close")
+            }
+        }
+    )
+}
+
+@Composable
+fun TemplateSelectionDialog(
+    packageName: String,
+    onTemplateSelected: (us.jojonosaur.cctracker.data.RegexTemplates.RegexTemplate) -> Unit,
+    onDismiss: () -> Unit
+) {
+    // Check if there's a matching template for this package
+    val matchingTemplate = remember(packageName) {
+        us.jojonosaur.cctracker.data.RegexTemplates.getTemplateForPackage(packageName)
+    }
+
+    val allTemplates = remember {
+        us.jojonosaur.cctracker.data.RegexTemplates.getAllTemplates()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Load Common Pattern") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
+                // Show matching template first if found
+                if (matchingTemplate != null) {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Default.Star,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Recommended for this app",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = matchingTemplate.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Currency: ${matchingTemplate.defaultCurrency}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                onClick = { onTemplateSelected(matchingTemplate) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Load This Pattern")
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = "Other Templates:",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+
+                // Show all templates
+                allTemplates.forEach { (_, template) ->
+                    if (matchingTemplate == null || template.name != matchingTemplate.name) {
+                        OutlinedCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            onClick = { onTemplateSelected(template) }
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(
+                                    text = template.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "Currency: ${template.defaultCurrency}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
             }
         }
     )
