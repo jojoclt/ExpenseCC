@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import us.jojonosaur.cctracker.data.PreferencesManager
 import us.jojonosaur.cctracker.data.TransactionDatabase
 import us.jojonosaur.cctracker.utils.PermissionUtils
@@ -89,6 +90,13 @@ fun SettingsScreen(
                 BankAppSelectionCard(
                     onSelectApps = onNavigateToBankAppSelection
                 )
+            }
+
+            Divider(modifier = Modifier.padding(vertical = 8.dp))
+
+            // Rescan Notifications Section
+            SettingsSection(title = "Notifications") {
+                RescanNotificationsCard()
             }
 
             Divider(modifier = Modifier.padding(vertical = 8.dp))
@@ -415,6 +423,110 @@ fun CardManagementCard(
                 Icon(Icons.Default.CreditCard, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Manage Cards")
+            }
+        }
+    }
+}
+
+@Composable
+fun RescanNotificationsCard() {
+    val context = LocalContext.current
+    var isScanning by remember { mutableStateOf(false) }
+    var showSuccessMessage by remember { mutableStateOf(false) }
+
+    // Reset success message after 3 seconds
+    LaunchedEffect(showSuccessMessage) {
+        if (showSuccessMessage) {
+            kotlinx.coroutines.delay(3000)
+            showSuccessMessage = false
+        }
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.Top
+            ) {
+                Icon(
+                    Icons.Default.Refresh,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Rescan Notifications",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Manually scan for transaction notifications from selected banking apps. " +
+                                "Useful when you add a new app or want to process existing notifications.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                    )
+                }
+            }
+
+            if (showSuccessMessage) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(8.dp)
+                ) {
+                    Icon(
+                        Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Rescan triggered successfully!",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Button(
+                onClick = {
+                    // Send broadcast to service to rescan notifications
+                    val intent = Intent("us.jojonosaur.cctracker.RESCAN_NOTIFICATIONS")
+                    context.sendBroadcast(intent)
+                    isScanning = true
+                    showSuccessMessage = true
+                    // Reset scanning state after a short delay
+                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                        kotlinx.coroutines.delay(500)
+                        isScanning = false
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !isScanning
+            ) {
+                if (isScanning) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                } else {
+                    Icon(Icons.Default.Refresh, contentDescription = null)
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(if (isScanning) "Scanning..." else "Rescan Now")
             }
         }
     }

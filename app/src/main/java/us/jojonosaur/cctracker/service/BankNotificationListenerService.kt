@@ -3,8 +3,10 @@ package us.jojonosaur.cctracker.service
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -50,6 +52,7 @@ class BankNotificationListenerService : NotificationListenerService() {
         private const val CHANNEL_ID = "transaction_recorded"
         private const val CHANNEL_NAME = "Transaction Notifications"
         private const val NOTIFICATION_ID_BASE = 1000
+        const val ACTION_RESCAN_NOTIFICATIONS = "us.jojonosaur.cctracker.RESCAN_NOTIFICATIONS"
     }
 
     // Coroutine scope for async operations
@@ -65,6 +68,15 @@ class BankNotificationListenerService : NotificationListenerService() {
     private var customPatterns = mutableMapOf<String, AppRegexPattern>()
     private var notificationCounter = 0
 
+    // Broadcast receiver for rescan action
+    private val rescanReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == ACTION_RESCAN_NOTIFICATIONS) {
+                Log.d(TAG, "Rescan notifications triggered")
+                rescanActiveNotifications()
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -80,6 +92,13 @@ class BankNotificationListenerService : NotificationListenerService() {
         // Initialize notification manager and create channel
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         createNotificationChannel()
+
+        // Register broadcast receiver for rescan action
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(rescanReceiver, IntentFilter(ACTION_RESCAN_NOTIFICATIONS), RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(rescanReceiver, IntentFilter(ACTION_RESCAN_NOTIFICATIONS))
+        }
 
         // Load selected banking apps
         serviceScope.launch {
@@ -198,8 +217,82 @@ class BankNotificationListenerService : NotificationListenerService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        try {
+            unregisterReceiver(rescanReceiver)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error unregistering receiver", e)
+        }
         serviceScope.cancel()
         Log.d(TAG, "Service destroyed")
+    }
+
+    /**
+     * Rescan all active notifications.
+     * This is useful when user adds a new banking app and wants to process existing notifications.
+     */
+    private fun rescanActiveNotifications() {
+        try {
+            val activeNotifications = activeNotifications
+            if (activeNotifications == null || activeNotifications.isEmpty()) {
+                Log.d(TAG, "No active notifications to rescan")
+                return
+            }
+
+            Log.d(TAG, "Rescanning ${activeNotifications.size} active notifications")
+
+            // Process each active notification
+            activeNotifications.forEach { sbn ->
+                val packageName = sbn.packageName
+
+                // Only process notifications from selected banking apps
+                if (selectedBankApps.contains(packageName)) {
+                    Log.d(TAG, "Processing notification from $packageName")
+
+                    val notification = sbn.notification
+                    val extras = notification.extras
+
+                    // Extract notification text
+                    val title = extras.getCharSequence("android.title")?.toString() ?: ""
+                    val text = extras.getCharSequence("android.text")?.toString() ?: ""
+                    val bigText = extras.getCharSequence("android.bigText")?.toString() ?: ""
+                    val fullText = "$title $text $bigText"
+
+                    // Check if this is a transaction notification
+                    if (NotificationParser.isTransactionNotification(fullText)) {
+                        // Parse with custom pattern if available
+                        val customPattern = customPatterns[packageName]
+                        val transaction = CustomNotificationParser.parseNotification(fullText, packageName, customPattern)
+
+                        if (transaction != null) {
+                            Log.d(TAG, "Found transaction: Card=${transaction.cardNumber}, Amount=${transaction.currency}${transaction.amount}")
+
+                            // Save to database
+                            serviceScope.launch {
+                                try {
+                                    val id = repository.insertTransaction(transaction)
+                                    Log.d(TAG, "Transaction saved with ID: $id")
+
+                                    // Send notification
+                                    sendTransactionNotification(
+                                        appName = packageName,
+                                        cardNumber = transaction.cardNumber,
+                                        amount = transaction.amount,
+                                        currency = transaction.currency,
+                                        merchant = transaction.merchant
+                                    )
+                                } catch (e: Exception) {
+                                    Log.e(TAG, "Error saving transaction during rescan", e)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Log.d(TAG, "Rescan completed")
+        } catch (e: Exception) {
+            Log.e(TAG, "Error during rescan", e)
+        }
     }
 
     /**
